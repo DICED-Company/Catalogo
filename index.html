@@ -184,6 +184,92 @@
         .modal-enter {
             animation: modalFadeIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
         }
+        @property --neon-angle {
+            syntax: "<angle>";
+            initial-value: 0deg;
+            inherits: false;
+        }
+        @keyframes neonOrbit {
+            from { --neon-angle: 0deg; }
+            to { --neon-angle: 360deg; }
+        }
+        @keyframes neonFadeBorder {
+            0%, 70% { opacity: 1; }
+            100% { opacity: 0; }
+        }
+        @keyframes neonFadeGlow {
+            0%, 70% { opacity: 0.7; }
+            100% { opacity: 0; }
+        }
+        .neon-order-wrap {
+            position: relative;
+            border-radius: 1rem;
+            padding: 1.6px;
+            isolation: isolate;
+        }
+        .neon-order-wrap::before,
+        .neon-order-wrap::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            background: conic-gradient(
+                from var(--neon-angle),
+                #3b82f6 0%,
+                #38bdf8 18%,
+                #a855f7 36%,
+                #ec4899 52%,
+                #38bdf8 72%,
+                #2563eb 88%,
+                #3b82f6 100%
+            );
+            pointer-events: none;
+        }
+        .neon-order-wrap::before {
+            z-index: -1;
+            animation: neonOrbit 2s linear 1 forwards, neonFadeBorder 2s ease-out 1 forwards;
+        }
+        .neon-order-wrap::after {
+            z-index: -2;
+            inset: -1.6px;
+            filter: blur(9px);
+            animation: neonOrbit 2s linear 1 forwards, neonFadeGlow 2s ease-out 1 forwards;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .neon-order-wrap::before,
+            .neon-order-wrap::after {
+                animation: none;
+                opacity: 0;
+            }
+        }
+        .spotlight-pill {
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
+        }
+        html.dark .spotlight-pill {
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        }
+        .spotlight-beam-cone {
+            background: radial-gradient(
+                ellipse 78% 88% at 50% 0%,
+                rgba(59, 130, 246, 0.26) 0%,
+                rgba(56, 189, 248, 0.10) 48%,
+                transparent 82%
+            );
+        }
+        html.dark .spotlight-beam-cone {
+            background: radial-gradient(
+                ellipse 80% 92% at 50% 0%,
+                rgba(96, 165, 250, 0.36) 0%,
+                rgba(59, 130, 246, 0.14) 50%,
+                transparent 85%
+            );
+        }
+        .spotlight-beam-bar {
+            box-shadow: 0 0 12px 2px rgba(59, 130, 246, 0.65), 0 2px 10px rgba(56, 189, 248, 0.5);
+        }
+        html.dark .spotlight-beam-bar {
+            box-shadow: 0 0 14px 2.5px rgba(96, 165, 250, 0.85), 0 2px 12px rgba(56, 189, 248, 0.65);
+        }
     </style>
 </head>
 <body>
@@ -311,7 +397,7 @@
             }
         };
 
-        const fetchOrderSyncFromGoogleSheets = (userId, orderId = '', scope = 'all') => {
+        const fetchOrderSyncFromGoogleSheets = (userId, scope = 'all') => {
             if (!GOOGLE_SCRIPT_URL || !userId) {
                 return Promise.resolve({ ok: false });
             }
@@ -354,21 +440,19 @@
                 };
 
                 const sep = GOOGLE_SCRIPT_URL.includes('?') ? '&' : '?';
-                const orderIdParam = orderId ? `&orderId=${encodeURIComponent(orderId)}` : '';
-                script.src = `${GOOGLE_SCRIPT_URL}${sep}action=get_order_status&scope=${encodeURIComponent(scope)}&userId=${encodeURIComponent(userId)}${orderIdParam}&callback=${encodeURIComponent(callbackName)}&_t=${Date.now()}`;
+                script.src = `${GOOGLE_SCRIPT_URL}${sep}action=get_order_status&scope=${encodeURIComponent(scope)}&userId=${encodeURIComponent(userId)}&callback=${encodeURIComponent(callbackName)}&_t=${Date.now()}`;
                 document.body.appendChild(script);
             });
         };
 
-        const deleteOrderInGoogleSheets = (userId, orderId = '') => {
-            if (!GOOGLE_SCRIPT_URL || (!userId && !orderId)) {
+        const deleteOrderInGoogleSheets = (userId) => {
+            if (!GOOGLE_SCRIPT_URL || !userId) {
                 return Promise.resolve({ ok: false });
             }
             // Respaldo por POST + ejecución principal por GET/JSONP para garantizar borrado en Sheets
             sendOrderToGoogleSheets({
                 action: 'delete_order',
-                userId: userId || '',
-                orderId: orderId || ''
+                userId: userId || ''
             });
             return new Promise((resolve) => {
                 const callbackName = '__dicedOrderDel_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
@@ -405,9 +489,7 @@
                 };
 
                 const sep = GOOGLE_SCRIPT_URL.includes('?') ? '&' : '?';
-                const userIdParam = userId ? `&userId=${encodeURIComponent(userId)}` : '';
-                const orderIdParam = orderId ? `&orderId=${encodeURIComponent(orderId)}` : '';
-                script.src = `${GOOGLE_SCRIPT_URL}${sep}action=delete_order${userIdParam}${orderIdParam}&callback=${encodeURIComponent(callbackName)}&_t=${Date.now()}`;
+                script.src = `${GOOGLE_SCRIPT_URL}${sep}action=delete_order&userId=${encodeURIComponent(userId)}&callback=${encodeURIComponent(callbackName)}&_t=${Date.now()}`;
                 document.body.appendChild(script);
             });
         };
@@ -507,8 +589,8 @@
 
         // Procesa la imagen adjuntada por el cliente antes de enviarla a Drive:
         // - Ancho máximo de 500 px con alto proporcional
-        // - Cuantización de 6 bits por canal RGB (64 niveles por canal de 0 a 255)
-        // - Exportación en formato PNG
+        // - Sin cuantización de color
+        // - Exportación en formato JPG con calidad 0.99
         const processChatImageForUpload = (file) => {
             return new Promise((resolve, reject) => {
                 if (!file || !file.type || !file.type.startsWith('image/')) {
@@ -536,22 +618,14 @@
                         const canvas = document.createElement('canvas');
                         canvas.width = targetWidth;
                         canvas.height = targetHeight;
-                        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, targetWidth, targetHeight);
                         ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
-                        // Cuantización de 6 bits por canal RGB (2^6 = 64 valores de 0 a 255)
-                        const imageData = ctx.getImageData(0, 0, targetWidth, targetHeight);
-                        const pixels = imageData.data;
-                        for (let i = 0; i < pixels.length; i += 4) {
-                            pixels[i] = Math.round((Math.round((pixels[i] * 63) / 255) * 255) / 63);         // R (6 bits)
-                            pixels[i + 1] = Math.round((Math.round((pixels[i + 1] * 63) / 255) * 255) / 63); // G (6 bits)
-                            pixels[i + 2] = Math.round((Math.round((pixels[i + 2] * 63) / 255) * 255) / 63); // B (6 bits)
-                        }
-                        ctx.putImageData(imageData, 0, 0);
-
-                        const pngDataUrl = canvas.toDataURL('image/png');
+                        const jpgDataUrl = canvas.toDataURL('image/jpeg', 0.99);
                         resolve({
-                            dataUrl: pngDataUrl,
+                            dataUrl: jpgDataUrl,
                             width: targetWidth,
                             height: targetHeight
                         });
@@ -569,7 +643,7 @@
             });
         };
 
-        const uploadChatImageToGoogleSheets = async ({ userId, orderId, imageBase64 }) => {
+        const uploadChatImageToGoogleSheets = async ({ userId, imageBase64 }) => {
             if (!GOOGLE_SCRIPT_URL || !userId || !imageBase64) {
                 return { ok: false, message: 'Datos incompletos para subir la imagen.' };
             }
@@ -577,7 +651,6 @@
             const payload = {
                 action: 'upload_chat_image',
                 userId,
-                orderId: orderId || '',
                 remitente: 'CLIENTE',
                 imageBase64
             };
@@ -608,7 +681,7 @@
                         body: JSON.stringify(payload)
                     });
                     await new Promise(r => setTimeout(r, 2200));
-                    const syncData = await fetchOrderSyncFromGoogleSheets(userId, orderId, 'all');
+                    const syncData = await fetchOrderSyncFromGoogleSheets(userId, 'all');
                     if (syncData && syncData.ok) {
                         const msgs = Array.isArray(syncData.messages) ? syncData.messages : [];
                         const lastDriveImgMsg = [...msgs].reverse().find(m => m && m.sender === 'cliente' && extractDriveImageInfo(m.text));
@@ -618,7 +691,6 @@
                                 ok: true,
                                 status: 'success',
                                 userId,
-                                orderId,
                                 imageUrl: driveInfo.imageUrl,
                                 fallbackImageUrl: driveInfo.fallbackImageUrl,
                                 viewUrl: driveInfo.viewUrl,
@@ -672,6 +744,7 @@
         const Clock = (p) => <Icon {...p}><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></Icon>;
         const ImageIcon = (p) => <Icon {...p}><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></Icon>;
         const Copy = (p) => <Icon {...p}><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></Icon>;
+        const HomeIcon = (p) => <Icon {...p}><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></Icon>;
 
         // =========================================================================
         // CATÁLOGO Y DATOS ESTÁTICOS
@@ -683,8 +756,9 @@
                 id: 1,
                 title: 'Camiseta Slim Fit',
                 numericPrice: 180.00,
-                fabric: '95% Algodón Peinado / 5% Spandex',
-                care: 'Tela fresca y suave que estira sin perder su forma. Lavar en agua fría.',
+                composition: '100% poliéster',
+                weight: '125 g/m²',
+                elasticity: 'Semi alicrado',
                 colors: [
                     { name: 'Negro', hex: '#000000' },
                     { name: 'Gris claro', hex: '#d1d5db' },
@@ -699,8 +773,9 @@
                 id: 2,
                 title: 'Sudaderas',
                 numericPrice: 220.00,
-                fabric: '80% Algodón / 20% Poliéster French Terry',
-                care: 'Tejido suave, resistente y cómodo para entrenar o salir. No encoge.',
+                composition: '100% poliéster',
+                weight: '125 g/m²',
+                elasticity: 'Semi alicrado',
                 colors: [
                     { name: 'Negro', hex: '#000000' },
                     { name: 'Gris claro', hex: '#d1d5db' },
@@ -715,8 +790,9 @@
                 id: 5,
                 title: 'Suéter deportivo',
                 numericPrice: 390.00,
-                fabric: '85% Algodón Premium / 15% Poliéster Térmico',
-                care: 'Tejido deportivo abrigador de tacto suave y excelente ajuste. Lavar en ciclo delicado.',
+                composition: '100% poliéster',
+                weight: '125 g/m²',
+                elasticity: 'Semi alicrado',
                 colors: [
                     { name: 'Negro Clásico', hex: '#0f172a' },
                     { name: 'Gris Oscuro', hex: '#475569' },
@@ -730,8 +806,9 @@
                 id: 6,
                 title: 'Short deportivo de dama',
                 numericPrice: 120.00,
-                fabric: '90% Poliéster / 10% Spandex Flex',
-                care: 'Tela ligera, elástica y fresca con ajuste cómodo a la cintura. Secado rápido.',
+                composition: '100% poliéster',
+                weight: '125 g/m²',
+                elasticity: 'Semi alicrado',
                 colors: [
                     { name: 'Negro Clásico', hex: '#0f172a' },
                     { name: 'Rosa Pastel', hex: '#f472b6' },
@@ -753,6 +830,10 @@
                 whatsappOnly: true,
                 image: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&q=80&w=400'
             }
+        ];
+
+        const SELLERS_LIST = [
+            'NORUEZ'
         ];
 
         const SHIPPING_LOCATIONS = [
@@ -788,12 +869,15 @@
 
             let volumeDiscountPercent = 0;
             if (!isPackageOrder) {
-                if (totalItemsCount >= 10) volumeDiscountPercent = 0.15;
+                if (totalItemsCount >= 10) volumeDiscountPercent = 0.20;
+                else if (totalItemsCount >= 6) volumeDiscountPercent = 0.15;
                 else if (totalItemsCount >= 4) volumeDiscountPercent = 0.10;
             }
 
             const volumeDiscountAmount = subtotal * volumeDiscountPercent;
-            const volumeDiscountLabel = volumeDiscountPercent === 0.15 ? '15%' : (volumeDiscountPercent === 0.10 ? '10%' : '');
+            const volumeDiscountLabel = volumeDiscountPercent === 0.20
+                ? '20%'
+                : (volumeDiscountPercent === 0.15 ? '15%' : (volumeDiscountPercent === 0.10 ? '10%' : ''));
             const promoDiscountAmount = (!isPackageOrder && activePromo) ? subtotal * (activePromo.discount / 100) : 0;
             const shippingBasePrice = (!isPackageOrder && shipping) ? shipping.price : 0;
             const total = Math.max(0, subtotal - volumeDiscountAmount - promoDiscountAmount + shippingBasePrice + weightSurcharge);
@@ -1460,19 +1544,16 @@
             setActiveOrderId,
             onUpdateOrder,
             onDeleteOrder,
-            onClearHistory,
             onSendMessage,
             onSendImage,
             onSyncOrder
         }) => {
-            const [activeTab, setActiveTab] = useState('tracking');
+            const [orderView, setOrderView] = useState('details');
             const [isEditing, setIsEditing] = useState(false);
             const [draftItems, setDraftItems] = useState([]);
             const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-            const [confirmClearHistory, setConfirmClearHistory] = useState(false);
             const [chatInput, setChatInput] = useState('');
             const [chatCooldownSec, setChatCooldownSec] = useState(0);
-            const [isSyncing, setIsSyncing] = useState(false);
             const [isUploadingImage, setIsUploadingImage] = useState(false);
             const [imageUploadError, setImageUploadError] = useState('');
             const [zoomedImage, setZoomedImage] = useState(null);
@@ -1505,7 +1586,7 @@
                 return () => clearTimeout(timer);
             }, [chatCooldownSec]);
             const chatEndRef = useRef(null);
-            const syncInFlightRef = useRef(false);
+            const syncInFlightRef = useRef({ all: false, chat: false, tracking: false });
             const lastActivityAtRef = useRef(Date.now());
             const idleChatStrikesRef = useRef(0);
             const prevMessagesCountRef = useRef(0);
@@ -1562,7 +1643,6 @@
                 if (isOpen) {
                     setIsEditing(false);
                     setConfirmDeleteId(null);
-                    setConfirmClearHistory(false);
                     setImageUploadError('');
                     setZoomedImage(null);
                     markChatActivity();
@@ -1576,35 +1656,39 @@
             }, [currentOrderStatus, isEditing]);
 
             useEffect(() => {
-                if (isOpen && activeTab === 'tracking' && chatEndRef.current) {
+                if (isOpen && orderView === 'chat' && chatEndRef.current) {
                     chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
                 }
-            }, [isOpen, activeTab, visibleMessagesCount]);
+            }, [isOpen, orderView, visibleMessagesCount]);
 
-            const runSafeSync = useCallback(async (orderId, scope, showSpinner = false) => {
-                if (!orderId || syncInFlightRef.current) return;
-                syncInFlightRef.current = true;
-                if (showSpinner) setIsSyncing(true);
+            const runSafeSync = useCallback(async (orderId, scope) => {
+                if (!orderId) return;
+                if (scope === 'all') {
+                    if (syncInFlightRef.current.all) return;
+                    syncInFlightRef.current.all = true;
+                } else {
+                    if (syncInFlightRef.current[scope] || syncInFlightRef.current.all) return;
+                    syncInFlightRef.current[scope] = true;
+                }
                 try {
                     await onSyncOrder(orderId, scope);
                 } finally {
-                    syncInFlightRef.current = false;
-                    if (showSpinner) setIsSyncing(false);
+                    syncInFlightRef.current[scope] = false;
                 }
             }, [onSyncOrder]);
 
-            // 1) Carga inicial unificada ('all') al abrir o cambiar de pedido + listener único de visibilidad
+            // 1) Actualización inmediata de chat y estado al entrar al panel de pedidos o cambiar de pedido + listener de visibilidad
             useEffect(() => {
-                if (!isOpen || activeTab !== 'tracking' || !currentOrderId) return;
+                if (!isOpen || !currentOrderId) return;
 
                 if (document.visibilityState === 'visible') {
-                    runSafeSync(currentOrderId, 'all', true);
+                    runSafeSync(currentOrderId, 'all');
                 }
 
                 const handleVisibility = () => {
                     if (document.visibilityState === 'visible') {
                         markChatActivity();
-                        runSafeSync(currentOrderId, 'all', false);
+                        runSafeSync(currentOrderId, 'all');
                     }
                 };
 
@@ -1612,34 +1696,33 @@
                 return () => {
                     document.removeEventListener('visibilitychange', handleVisibility);
                 };
-            }, [isOpen, activeTab, currentOrderId, runSafeSync, markChatActivity]);
+            }, [isOpen, currentOrderId, runSafeSync, markChatActivity]);
 
-            // 2) Seguimiento del pedido cada 60s (solo si aún no está 'en_camino')
+            // 2) Actualización automática del estado del pedido cada 7 segundos mientras el cliente esté dentro del menú de pedidos
             useEffect(() => {
-                if (!isOpen || activeTab !== 'tracking' || !currentOrderId || currentOrderStatus === 'en_camino') return;
+                if (!isOpen || !currentOrderId) return;
                 const trackingIntervalId = setInterval(() => {
                     if (document.visibilityState === 'visible') {
-                        runSafeSync(currentOrderId, 'tracking', false);
+                        runSafeSync(currentOrderId, 'tracking');
                     }
-                }, 60000);
+                }, 7000);
 
                 return () => clearInterval(trackingIntervalId);
-            }, [isOpen, activeTab, currentOrderId, currentOrderStatus, runSafeSync]);
+            }, [isOpen, currentOrderId, runSafeSync]);
 
-            // 3) Chat en tiempo real cada 3 segundos (3,000 ms) únicamente mientras el cliente está dentro de la sección de chat.
-            //    Al salir de este apartado (cerrar modal, cambiar a Historial o cerrar chat), se desactiva por completo.
+            // 3) Actualización automática del chat cada 2 segundos mientras el cliente esté dentro del menú de pedidos
             useEffect(() => {
-                if (!isOpen || activeTab !== 'tracking' || !currentOrderId || isChatClosed) return;
+                if (!isOpen || !currentOrderId || isChatClosed) return;
                 const chatIntervalId = setInterval(() => {
                     if (document.visibilityState === 'visible') {
-                        runSafeSync(currentOrderId, 'chat', false);
+                        runSafeSync(currentOrderId, 'chat');
                     }
-                }, 3000);
+                }, 2000);
 
                 return () => {
                     clearInterval(chatIntervalId);
                 };
-            }, [isOpen, activeTab, currentOrderId, isChatClosed, runSafeSync]);
+            }, [isOpen, currentOrderId, isChatClosed, runSafeSync]);
 
             if (!isOpen) return null;
 
@@ -1675,12 +1758,6 @@
                 setIsEditing(false);
             };
 
-            const handleManualRefresh = async () => {
-                if (!currentOrder || isSyncing) return;
-                markChatActivity();
-                await runSafeSync(currentOrder.id, 'all', true);
-            };
-
             const handleSubmitChat = (e) => {
                 e.preventDefault();
                 if (!currentOrder || isChatClosed || chatCooldownSec > 0) return;
@@ -1689,13 +1766,6 @@
                 markChatActivity();
                 onSendMessage(currentOrder.id, text);
                 setChatInput('');
-                setChatCooldownSec(2);
-            };
-
-            const sendQuickReply = (text) => {
-                if (!currentOrder || isChatClosed || chatCooldownSec > 0) return;
-                markChatActivity();
-                onSendMessage(currentOrder.id, text);
                 setChatCooldownSec(2);
             };
 
@@ -1742,25 +1812,6 @@
                 }
             };
 
-            const getStatusBadge = (status) => {
-                if (status === 'en_camino') {
-                    return {
-                        label: 'Enviado al destino',
-                        cls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                    };
-                }
-                if (status === 'procesado') {
-                    return {
-                        label: 'Procesado',
-                        cls: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
-                    };
-                }
-                return {
-                    label: 'Pedido enviado',
-                    cls: 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
-                };
-            };
-
             const stepEnviado = Boolean(currentOrder);
             const stepProcesado = currentOrder ? (currentOrder.status === 'procesado' || currentOrder.status === 'en_camino') : false;
             const stepDestino = currentOrder ? (currentOrder.status === 'en_camino') : false;
@@ -1793,21 +1844,11 @@
                                 <div className="flex flex-col min-w-0">
                                     <h2 className="text-base sm:text-lg font-black text-black dark:text-white leading-none">Pedidos</h2>
                                     <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                                        Rastreo, historial y chat DICED
+                                        Rastreo y chat DICED
                                     </span>
                                 </div>
                             </div>
                             <div className="flex items-center gap-2">
-                                {currentOrder && activeTab === 'tracking' && (
-                                    <button
-                                        type="button"
-                                        onClick={handleManualRefresh}
-                                        aria-label="Actualizar estado del pedido"
-                                        className="p-2 bg-slate-100 dark:bg-neutral-900 rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-neutral-800 transition-colors active:scale-95"
-                                    >
-                                        <RefreshCw size={17} className={isSyncing ? 'animate-spin text-blue-600 dark:text-blue-400' : ''} />
-                                    </button>
-                                )}
                                 <button
                                     type="button"
                                     onClick={onClose}
@@ -1819,36 +1860,49 @@
                             </div>
                         </div>
 
-                        <div className="max-w-3xl lg:max-w-4xl mx-auto bg-slate-100 dark:bg-neutral-950 border border-slate-200/70 dark:border-neutral-800 p-1 rounded-2xl grid grid-cols-2 gap-1">
-                            <button
-                                type="button"
-                                onClick={() => { setActiveTab('tracking'); setConfirmClearHistory(false); }}
-                                className={`py-2 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
-                                    activeTab === 'tracking'
-                                        ? 'bg-white dark:bg-neutral-900 text-blue-700 dark:text-blue-400 shadow-sm'
-                                        : 'text-slate-500 dark:text-slate-400'
-                                }`}
-                            >
-                                <Package size={14} />
-                                <span>Rastreo y Chat</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => { setActiveTab('history'); setIsEditing(false); setConfirmDeleteId(null); setConfirmClearHistory(false); }}
-                                className={`py-2 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
-                                    activeTab === 'history'
-                                        ? 'bg-white dark:bg-neutral-900 text-blue-700 dark:text-blue-400 shadow-sm'
-                                        : 'text-slate-500 dark:text-slate-400'
-                                }`}
-                            >
-                                <Clock size={14} />
-                                <span>Historial ({orders.length})</span>
-                            </button>
-                        </div>
+                        {orders.length > 0 && (
+                            <div className="max-w-3xl lg:max-w-4xl mx-auto bg-slate-100 dark:bg-neutral-950 border border-slate-200/70 dark:border-neutral-800 p-1 rounded-2xl grid grid-cols-2 gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setOrderView('details')}
+                                    className={`py-2.5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
+                                        orderView === 'details'
+                                            ? 'bg-white dark:bg-neutral-900 text-blue-700 dark:text-blue-400 shadow-sm'
+                                            : 'text-slate-500 dark:text-slate-400 hover:text-black dark:hover:text-white'
+                                    }`}
+                                >
+                                    <Package size={15} />
+                                    <span>Detalles del pedido</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => { setOrderView('chat'); setIsEditing(false); setConfirmDeleteId(null); }}
+                                    className={`py-2.5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
+                                        orderView === 'chat'
+                                            ? 'bg-white dark:bg-neutral-900 text-blue-700 dark:text-blue-400 shadow-sm'
+                                            : 'text-slate-500 dark:text-slate-400 hover:text-black dark:hover:text-white'
+                                    }`}
+                                >
+                                    <MessageCircle size={15} />
+                                    <span>Chat con DICED</span>
+                                    {!isChatClosed && (
+                                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                                    )}
+                                </button>
+                            </div>
+                        )}
                     </div>
 
-                    <div className="flex-1 overflow-y-auto smooth-scroll bg-white dark:bg-black px-3 xs:px-4 sm:px-6 md:px-8 py-3 safe-bottom">
-                        <div className="max-w-3xl lg:max-w-4xl mx-auto">
+                    <div className={
+                        orders.length > 0 && orderView === 'chat'
+                            ? 'flex-1 min-h-0 overflow-hidden overscroll-none flex flex-col bg-white dark:bg-black px-3 xs:px-4 sm:px-6 md:px-8 pt-3 pb-[88px]'
+                            : 'flex-1 overflow-y-auto smooth-scroll bg-white dark:bg-black px-3 xs:px-4 sm:px-6 md:px-8 py-3 safe-bottom'
+                    }>
+                        <div className={
+                            orders.length > 0 && orderView === 'chat'
+                                ? 'max-w-3xl lg:max-w-4xl mx-auto w-full flex-1 min-h-0 flex flex-col'
+                                : 'max-w-3xl lg:max-w-4xl mx-auto'
+                        }>
                             {orders.length === 0 ? (
                                 <div className="min-h-[65dvh] flex flex-col items-center justify-center text-center space-y-4 py-10">
                                     <div className="w-20 h-20 rounded-3xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-slate-400 flex items-center justify-center">
@@ -1868,148 +1922,10 @@
                                         Ir al catálogo
                                     </button>
                                 </div>
-                            ) : activeTab === 'history' ? (
-                                <div className="space-y-3 pb-8">
-                                    <div className="px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-neutral-950 border border-slate-200/80 dark:border-neutral-800 text-[11px] font-bold text-slate-600 dark:text-slate-400">
-                                        Historial de pedidos realizados. Toca un pedido para abrir su rastreo y chat. Solo se pueden eliminar pedidos que aún no han sido procesados (no se editan desde el historial).
-                                    </div>
-
-                                    {confirmClearHistory ? (
-                                        <div className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 space-y-2.5">
-                                            <p className="text-xs font-black text-red-700 dark:text-red-300">
-                                                ¿Seguro que deseas limpiar todo tu historial de pedidos? Esta acción no se puede deshacer.
-                                            </p>
-                                            <div className="flex items-center justify-end gap-2">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setConfirmClearHistory(false)}
-                                                    className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-neutral-900 text-slate-700 dark:text-slate-200 text-xs font-black border border-slate-200 dark:border-neutral-700 active:scale-95 transition-transform"
-                                                >
-                                                    Cancelar
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => { onClearHistory(); setConfirmClearHistory(false); }}
-                                                    className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-black shadow-sm active:scale-95 transition-transform"
-                                                >
-                                                    Sí, limpiar historial
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <div className="flex justify-end">
-                                            <button
-                                                type="button"
-                                                onClick={() => { setConfirmDeleteId(null); setConfirmClearHistory(true); }}
-                                                className="px-3.5 py-2 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900 text-xs font-black flex items-center gap-1.5 active:scale-95 transition-transform"
-                                            >
-                                                <Trash2 size={14} />
-                                                <span>Limpiar historial</span>
-                                            </button>
-                                        </div>
-                                    )}
-
-                                    {orders.map((order) => {
-                                        const badge = getStatusBadge(order.status);
-                                        const locked = order.status !== 'enviado';
-                                        const chatClosed = order.chatStatus === 'cerrado';
-                                        const isConfirming = confirmDeleteId === order.id;
-
-                                        return (
-                                            <div
-                                                key={order.id}
-                                                className="rounded-3xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 p-4 space-y-3"
-                                            >
-                                                <div className="flex items-start justify-between gap-2">
-                                                    <div className="min-w-0">
-                                                        <div className="flex items-center gap-2 flex-wrap">
-                                                            <span className="text-xs font-black font-mono text-black dark:text-white">
-                                                                {(order.userId || order.orderCode) ? `ID #${order.userId || order.orderCode}` : 'Pedido'}
-                                                            </span>
-                                                            <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${badge.cls}`}>
-                                                                {badge.label}
-                                                            </span>
-                                                            {chatClosed && (
-                                                                <span className="text-[10px] font-black px-2 py-0.5 rounded-full border bg-slate-200/70 dark:bg-neutral-900 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-neutral-700">
-                                                                    Chat cerrado
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-1">
-                                                            {order.createdAt} • {order.totalItemsCount} {order.totalItemsCount === 1 ? 'artículo' : 'artículos'}
-                                                        </p>
-                                                    </div>
-                                                    <span className="text-sm sm:text-base font-black text-blue-700 dark:text-blue-400 shrink-0">
-                                                        C${Number(order.total || 0).toFixed(2)}
-                                                    </span>
-                                                </div>
-
-                                                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 line-clamp-2">
-                                                    {order.items.map(it => `${it.quantity}x ${it.title}${it.size ? ` (${it.size})` : ''}${it.colorName ? ` [${it.colorName}]` : ''}`).join(', ')}
-                                                </p>
-
-                                                {isConfirming ? (
-                                                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800">
-                                                        <span className="text-[11px] font-black text-red-700 dark:text-red-300">
-                                                            ¿Eliminar este pedido?
-                                                        </span>
-                                                        <div className="flex items-center gap-1.5">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setConfirmDeleteId(null)}
-                                                                className="px-3 py-1.5 rounded-xl bg-white dark:bg-neutral-900 text-slate-700 dark:text-slate-200 text-[11px] font-black border border-slate-200 dark:border-neutral-700"
-                                                            >
-                                                                No
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => { onDeleteOrder(order.id); setConfirmDeleteId(null); }}
-                                                                className="px-3 py-1.5 rounded-xl bg-red-600 text-white text-[11px] font-black"
-                                                            >
-                                                                Sí, eliminar
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                ) : (
-                                                    <div className="flex items-center justify-between gap-2 pt-1">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => { setActiveOrderId(order.id); setActiveTab('tracking'); }}
-                                                            className="flex-1 py-2.5 px-3 rounded-2xl bg-slate-900 dark:bg-blue-600 text-white text-xs font-black flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
-                                                        >
-                                                            <MessageCircle size={14} />
-                                                            <span>{chatClosed ? 'Ver detalles' : 'Ver rastreo y chat'}</span>
-                                                        </button>
-
-                                                        {locked ? (
-                                                            <div
-                                                                title="Pedido procesado: no se puede eliminar"
-                                                                className="px-3 py-2.5 rounded-2xl bg-slate-200/70 dark:bg-neutral-900 text-slate-500 dark:text-slate-500 text-[11px] font-black flex items-center gap-1.5 border border-slate-200 dark:border-neutral-800 cursor-not-allowed"
-                                                            >
-                                                                <Lock size={13} />
-                                                                <span>Bloqueado</span>
-                                                            </div>
-                                                        ) : (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setConfirmDeleteId(order.id)}
-                                                                aria-label="Eliminar pedido"
-                                                                className="px-3.5 py-2.5 rounded-2xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900 text-xs font-black flex items-center gap-1 active:scale-95 transition-transform"
-                                                            >
-                                                                <Trash2 size={14} />
-                                                                <span>Eliminar</span>
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
                             ) : currentOrder && (
-                                <div className="space-y-3 pb-6">
+                                <div className={orderView === 'chat' ? 'flex-1 min-h-0 flex flex-col gap-2.5' : 'space-y-3 pb-28'}>
                                     {orders.length > 1 && (
-                                        <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5">
+                                        <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5 shrink-0">
                                             {orders.map((o, idx) => (
                                                 <button
                                                     key={o.id}
@@ -2027,6 +1943,8 @@
                                         </div>
                                     )}
 
+                                    {orderView === 'details' ? (
+                                    <>
                                     {/* 3 Casillas de estado compactas */}
                                     <div className="grid grid-cols-3 gap-2">
                                         <div className={`rounded-2xl p-2 sm:p-2.5 border-2 transition-all flex flex-col items-center text-center gap-1 ${
@@ -2314,9 +2232,11 @@
                                         )}
                                     </div>
 
-                                    {/* Chat directo con DICED */}
-                                    <div className="rounded-3xl border-2 border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 overflow-hidden flex flex-col">
-                                        <div className="px-4 py-2.5 bg-slate-950 dark:bg-neutral-900 text-white flex items-center justify-between">
+                                    </>
+                                    ) : (
+                                    /* Chat directo con DICED */
+                                    <div className="flex-1 min-h-0 rounded-3xl border-2 border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 overflow-hidden flex flex-col">
+                                        <div className="px-4 py-2.5 bg-slate-950 dark:bg-neutral-900 text-white flex items-center justify-between shrink-0">
                                             <div className="flex items-center gap-2.5">
                                                 <div className={`w-8 h-8 rounded-full flex items-center justify-center font-black text-[11px] tracking-tighter ${
                                                     isChatClosed ? 'bg-slate-700 text-slate-300' : 'bg-blue-600 text-white'
@@ -2346,16 +2266,6 @@
                                                     </p>
                                                 </div>
                                             </div>
-                                            {!isChatClosed && (
-                                                <button
-                                                    type="button"
-                                                    onClick={handleManualRefresh}
-                                                    title="Buscar mensajes nuevos"
-                                                    className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
-                                                >
-                                                    <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
-                                                </button>
-                                            )}
                                         </div>
 
                                         {activePaymentBanner && (
@@ -2429,7 +2339,7 @@
                                             )
                                         )}
 
-                                        <div className="p-3 sm:p-4 space-y-2.5 min-h-[200px] xs:min-h-[230px] sm:min-h-[290px] md:min-h-[360px] max-h-[38dvh] xs:max-h-[42dvh] sm:max-h-[48dvh] md:max-h-[52dvh] overflow-y-auto smooth-scroll bg-slate-50/70 dark:bg-black">
+                                        <div className="flex-1 min-h-0 p-3 sm:p-4 space-y-2.5 overflow-y-auto smooth-scroll bg-slate-50/70 dark:bg-black">
                                             {visibleChatMessages.map((msg) => {
                                                 const isCustomer = msg.sender === 'cliente';
                                                 const driveInfo = extractDriveImageInfo(msg.imageUrl || msg.text);
@@ -2506,28 +2416,10 @@
                                             </div>
                                         ) : (
                                             <>
-                                                <div className="px-3 py-2 border-t border-slate-200/70 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
-                                                    {[
-                                                        '¿A qué cuenta puedo transferir?',
-                                                        'Ya realicé mi pago',
-                                                        'Confirmar dirección de entrega'
-                                                    ].map((quickText) => (
-                                                        <button
-                                                            key={quickText}
-                                                            type="button"
-                                                            disabled={chatCooldownSec > 0 || isUploadingImage}
-                                                            onClick={() => sendQuickReply(quickText)}
-                                                            className="shrink-0 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-neutral-900 hover:bg-blue-50 dark:hover:bg-neutral-800 border border-slate-200/80 dark:border-neutral-800 text-[10.5px] font-bold text-slate-700 dark:text-slate-300 active:scale-95 transition-transform disabled:opacity-45 disabled:cursor-not-allowed"
-                                                        >
-                                                            {quickText}
-                                                        </button>
-                                                    ))}
-                                                </div>
-
                                                 {isUploadingImage && (
                                                     <div className="px-3.5 py-2 border-t border-blue-200/70 dark:border-blue-900/60 bg-blue-50/90 dark:bg-blue-950/50 flex items-center gap-2 text-[11px] font-black text-blue-700 dark:text-blue-300">
                                                         <RefreshCw size={13} className="animate-spin shrink-0" />
-                                                        <span>Procesando (PNG 500px · 6-bit RGB) y subiendo...</span>
+                                                        <span>Procesando (JPG 500px) y subiendo...</span>
                                                     </div>
                                                 )}
 
@@ -2555,7 +2447,7 @@
 
                                                 <form
                                                     onSubmit={handleSubmitChat}
-                                                    className="p-2.5 border-t border-slate-200/80 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex items-center gap-1.5 sm:gap-2"
+                                                    className="p-2.5 border-t border-slate-200/80 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex items-center gap-1.5 sm:gap-2 shrink-0"
                                                 >
                                                     <input
                                                         ref={imageInputRef}
@@ -2604,6 +2496,7 @@
                                             </>
                                         )}
                                     </div>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -2639,26 +2532,34 @@
             );
         };
 
-        const ProfileModal = ({ isOpen, onClose, onOpenMenu, userProfile, setUserProfile, shipping, setShipping, activePromo, setActivePromo }) => {
+        const ProfileModal = ({ isOpen, onClose, onOpenMenu, userProfile, setUserProfile, shipping, setShipping }) => {
             const [firstName, setFirstName] = useState((userProfile?.firstName || '').slice(0, 12));
             const [lastName, setLastName] = useState((userProfile?.lastName || '').slice(0, 12));
+            const [phone, setPhone] = useState((userProfile?.phone || '').replace(/\D/g, '').slice(0, 8));
             const [address, setAddress] = useState(userProfile?.address || '');
-            const [promoInput, setPromoInput] = useState(activePromo?.code || '');
-            const [promoError, setPromoError] = useState('');
-            const [isValidatingPromo, setIsValidatingPromo] = useState(false);
+            const [isEditingPersonal, setIsEditingPersonal] = useState(() => !(userProfile?.firstName || userProfile?.lastName || userProfile?.phone || userProfile?.address));
+            const [savedNotice, setSavedNotice] = useState(false);
+            const [sellerInput, setSellerInput] = useState((userProfile?.seller || '').toUpperCase());
+            const [sellerError, setSellerError] = useState('');
             const [isPickerOpen, setIsPickerOpen] = useState(false);
 
             useEffect(() => {
                 if (isOpen) {
-                    setFirstName((userProfile?.firstName || '').slice(0, 12));
-                    setLastName((userProfile?.lastName || '').slice(0, 12));
-                    setAddress(userProfile?.address || '');
-                    setPromoInput(activePromo?.code || '');
-                    setPromoError('');
-                    setIsValidatingPromo(false);
+                    const nextFirst = (userProfile?.firstName || '').slice(0, 12);
+                    const nextLast = (userProfile?.lastName || '').slice(0, 12);
+                    const nextPhone = (userProfile?.phone || '').replace(/\D/g, '').slice(0, 8);
+                    const nextAddr = userProfile?.address || '';
+                    setFirstName(nextFirst);
+                    setLastName(nextLast);
+                    setPhone(nextPhone);
+                    setAddress(nextAddr);
+                    setIsEditingPersonal(!(nextFirst || nextLast || nextPhone || nextAddr));
+                    setSavedNotice(false);
+                    setSellerInput((userProfile?.seller || '').toUpperCase());
+                    setSellerError('');
                     setIsPickerOpen(false);
                 }
-            }, [isOpen, userProfile, activePromo]);
+            }, [isOpen, userProfile]);
 
             if (!isOpen) return null;
 
@@ -2670,28 +2571,45 @@
                 if (found) setShipping(found);
             };
 
-            const handleValidatePromo = async () => {
-                if (!promoInput.trim()) {
-                    setPromoError('Ingresa un código para validar.');
+            const selectedSeller = (userProfile?.seller || '').trim().toUpperCase();
+
+            const handleApplySeller = () => {
+                const cleanCode = (sellerInput || '').trim().toUpperCase();
+                if (!cleanCode) {
+                    setSellerError('Ingresa el nombre del vendedor.');
                     return;
                 }
-                setIsValidatingPromo(true);
-                setPromoError('');
-                const result = await validateCouponInGoogleSheets(promoInput);
-                setIsValidatingPromo(false);
-
-                if (result.valid) {
-                    setActivePromo({ code: result.code, discount: result.discount });
-                    setPromoError('');
-                } else {
-                    setActivePromo(null);
-                    setPromoError(result.message || 'Código no válido o no disponible.');
+                if (!SELLERS_LIST.includes(cleanCode)) {
+                    setSellerError('Vendedor no válido o no disponible.');
+                    return;
                 }
+                setSellerError('');
+                setSellerInput(cleanCode);
+                try {
+                    localStorage.setItem('diced_seller', cleanCode);
+                } catch {}
+                setUserProfile(prev => ({
+                    ...(prev || {}),
+                    seller: cleanCode
+                }));
+            };
+
+            const handleRemoveSeller = () => {
+                setSellerInput('');
+                setSellerError('');
+                try {
+                    localStorage.removeItem('diced_seller');
+                } catch {}
+                setUserProfile(prev => ({
+                    ...(prev || {}),
+                    seller: ''
+                }));
             };
 
             const handleSave = () => {
                 const trimmedFirst = firstName.trim().slice(0, 12);
                 const trimmedLast = lastName.trim().slice(0, 12);
+                const cleanPhone = phone.replace(/\D/g, '').slice(0, 8);
                 const trimmedAddr = address.trim().slice(0, 100);
 
                 let nextCreatedDay = userProfile?.createdDay || '';
@@ -2707,74 +2625,109 @@
                 setUserProfile({
                     firstName: trimmedFirst,
                     lastName: trimmedLast,
+                    phone: cleanPhone,
                     address: trimmedAddr,
                     createdDay: nextCreatedDay,
-                    userId: nextUserId
+                    userId: nextUserId,
+                    seller: userProfile?.seller || ''
                 });
-                onClose();
+                setIsEditingPersonal(false);
+                setSavedNotice(true);
             };
 
             return (
-                <div className="fixed inset-0 z-[135] flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 md:p-6">
-                    <div className="absolute inset-0" onClick={onClose}></div>
-                    <div className="relative z-10 w-full sm:max-w-md md:max-w-lg max-h-[92dvh] sm:max-h-[88dvh] bg-white dark:bg-black border border-slate-200/80 dark:border-neutral-800 rounded-t-[1.75rem] xs:rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl flex flex-col overflow-hidden">
-                        <div className="w-12 h-1.5 bg-slate-200 dark:bg-neutral-800 rounded-full mx-auto mt-3 mb-1 shrink-0 sm:hidden" />
-
-                        <div className="flex-1 overflow-y-auto smooth-scroll hide-scrollbar px-5 pt-3 pb-6 space-y-5">
-                            <div className="relative">
-                                <div className="flex items-center justify-between gap-2 mb-1.5">
-                                    <button
-                                        type="button"
-                                        onClick={onOpenMenu}
-                                        aria-label="Abrir menú"
-                                        className="p-2 bg-slate-100 dark:bg-neutral-900 rounded-full text-black dark:text-white hover:bg-slate-200 dark:hover:bg-neutral-800 transition-colors active:scale-95 shrink-0"
-                                    >
-                                        <Menu size={16} />
-                                    </button>
-
-                                    <div className="inline-flex items-center justify-center gap-1.5 text-black dark:text-white min-w-0">
-                                        <User size={20} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                                        <h2 className="text-lg sm:text-xl font-black tracking-tight truncate">Mi Perfil</h2>
-                                    </div>
-
-                                    <div className="shrink-0 flex items-center justify-end gap-1.5">
-                                        {userProfile?.userId && (
-                                            <div
-                                                title="ID único del usuario"
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/80 text-blue-700 dark:text-blue-300"
-                                            >
-                                                <span className="text-[9px] font-black uppercase tracking-wider opacity-75">ID</span>
-                                                <span className="text-[11px] font-black font-mono tracking-wide">{userProfile.userId}</span>
-                                            </div>
-                                        )}
-                                        <button
-                                            type="button"
-                                            onClick={onClose}
-                                            aria-label="Cerrar perfil"
-                                            className="p-2 bg-slate-100 dark:bg-neutral-900 rounded-full text-black dark:text-white hover:bg-slate-200 dark:hover:bg-neutral-800 transition-colors shrink-0"
-                                        >
-                                            <X size={16} />
-                                        </button>
-                                    </div>
+                <div className="fixed inset-0 z-[135] bg-white dark:bg-black flex flex-col h-[100dvh] overflow-hidden">
+                    <div className="px-3 xs:px-4 sm:px-6 md:px-8 safe-top pb-3 border-b border-slate-200/80 dark:border-neutral-800 bg-white dark:bg-black shrink-0">
+                        <div className="flex items-center justify-between max-w-xl mx-auto gap-2">
+                            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                                <button
+                                    type="button"
+                                    onClick={onOpenMenu}
+                                    aria-label="Abrir menú"
+                                    className="p-2 bg-slate-100 dark:bg-neutral-900 rounded-full text-black dark:text-white hover:bg-slate-200 dark:hover:bg-neutral-800 transition-colors active:scale-95 shrink-0"
+                                >
+                                    <Menu size={19} />
+                                </button>
+                                <div className="w-9 h-9 rounded-xl bg-blue-600/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                                    <User size={19} />
                                 </div>
-                                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 text-center">
-                                    Tus datos se guardan automáticamente para agilizar tus compras.
-                                </p>
+                                <div className="flex flex-col min-w-0">
+                                    <h2 className="text-base sm:text-lg font-black text-black dark:text-white leading-none truncate">Mi Perfil</h2>
+                                </div>
                             </div>
 
+                            <div className="shrink-0 flex items-center justify-end gap-1.5">
+                                {userProfile?.userId && (
+                                    <div
+                                        title="ID único del usuario"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/80 text-blue-700 dark:text-blue-300"
+                                    >
+                                        <span className="text-[9px] font-black uppercase tracking-wider opacity-75">ID</span>
+                                        <span className="text-[11px] font-black font-mono tracking-wide">{userProfile.userId}</span>
+                                    </div>
+                                )}
+                                {isEditingPersonal ? (
+                                    <button
+                                        type="button"
+                                        onClick={handleSave}
+                                        className="px-3.5 py-2 bg-slate-950 dark:bg-blue-600 hover:bg-slate-900 dark:hover:bg-blue-700 text-white rounded-full text-[11px] sm:text-xs font-black shadow-sm whitespace-nowrap active:scale-95 transition-transform"
+                                    >
+                                        Guardar Perfil
+                                    </button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => { setIsEditingPersonal(true); setSavedNotice(false); }}
+                                        className="px-3 py-2 bg-slate-100 dark:bg-neutral-900 hover:bg-slate-200 dark:hover:bg-neutral-800 text-black dark:text-white border border-slate-200 dark:border-neutral-800 rounded-full text-[11px] sm:text-xs font-black inline-flex items-center gap-1 whitespace-nowrap active:scale-95 transition-transform"
+                                    >
+                                        <Edit3 size={13} />
+                                        <span>Editar</span>
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto smooth-scroll hide-scrollbar px-4 sm:px-6 pt-4 pb-32 bg-white dark:bg-black">
+                        <div className="max-w-xl mx-auto w-full space-y-5">
+                            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 text-center">
+                                Tus datos se guardan automáticamente para agilizar tus compras.
+                            </p>
+
                             <div className="space-y-2.5">
-                                <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                    Datos Personales
-                                </label>
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-1.5">
+                                        <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                            Datos Personales
+                                        </label>
+                                    </div>
+                                    {!isEditingPersonal && (
+                                        <button
+                                            type="button"
+                                            onClick={() => { setIsEditingPersonal(true); setSavedNotice(false); }}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/80 text-[10.5px] font-black text-blue-700 dark:text-blue-300 active:scale-95 transition-transform"
+                                        >
+                                            <Edit3 size={11} />
+                                            <span>Editar</span>
+                                        </button>
+                                    )}
+                                </div>
+                                {savedNotice && !isEditingPersonal && (
+                                    <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[11px] font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                                        <Check size={13} className="shrink-0" />
+                                        <span>Perfil guardado y protegido. Toca «Editar» si deseas modificarlo.</span>
+                                    </div>
+                                )}
                                 <div className="grid grid-cols-2 gap-2.5">
                                     <div>
                                         <input
                                             type="text"
                                             maxLength={12}
+                                            disabled={!isEditingPersonal}
                                             value={firstName}
                                             onChange={(e) => setFirstName(e.target.value.slice(0, 12))}
                                             placeholder="Nombre"
-                                            className="w-full bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl px-3.5 py-3 text-sm font-bold text-black dark:text-white focus:outline-none focus:border-blue-500"
+                                            className="w-full bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl px-3.5 py-3 text-sm font-bold text-black dark:text-white focus:outline-none focus:border-blue-500 disabled:opacity-65 disabled:cursor-not-allowed"
                                         />
                                         <div className="text-right text-[10px] font-bold text-slate-400 mt-0.5">
                                             {firstName.length}/12
@@ -2784,10 +2737,11 @@
                                         <input
                                             type="text"
                                             maxLength={12}
+                                            disabled={!isEditingPersonal}
                                             value={lastName}
                                             onChange={(e) => setLastName(e.target.value.slice(0, 12))}
                                             placeholder="Apellido"
-                                            className="w-full bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl px-3.5 py-3 text-sm font-bold text-black dark:text-white focus:outline-none focus:border-blue-500"
+                                            className="w-full bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl px-3.5 py-3 text-sm font-bold text-black dark:text-white focus:outline-none focus:border-blue-500 disabled:opacity-65 disabled:cursor-not-allowed"
                                         />
                                         <div className="text-right text-[10px] font-bold text-slate-400 mt-0.5">
                                             {lastName.length}/12
@@ -2795,13 +2749,29 @@
                                     </div>
                                 </div>
                                 <div>
+                                    <input
+                                        type="tel"
+                                        inputMode="numeric"
+                                        maxLength={8}
+                                        disabled={!isEditingPersonal}
+                                        value={phone}
+                                        onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                                        placeholder="Número celular (8 dígitos)"
+                                        className="w-full bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl px-3.5 py-3 text-sm font-bold font-mono text-black dark:text-white focus:outline-none focus:border-blue-500 disabled:opacity-65 disabled:cursor-not-allowed"
+                                    />
+                                    <div className="text-right text-[10px] font-bold text-slate-400 mt-0.5">
+                                        {phone.length}/8 dígitos
+                                    </div>
+                                </div>
+                                <div>
                                     <textarea
                                         rows={2}
                                         maxLength={100}
+                                        disabled={!isEditingPersonal}
                                         value={address}
                                         onChange={(e) => setAddress(e.target.value)}
                                         placeholder="Dirección exacta de entrega (Barrio, calle, número de casa o referencia)"
-                                        className="w-full bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl px-3.5 py-2.5 text-sm font-bold text-black dark:text-white focus:outline-none focus:border-blue-500 resize-none"
+                                        className="w-full bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl px-3.5 py-2.5 text-sm font-bold text-black dark:text-white focus:outline-none focus:border-blue-500 resize-none disabled:opacity-65 disabled:cursor-not-allowed"
                                     />
                                     <div className="text-right text-[10px] font-bold text-slate-400 mt-0.5">
                                         {address.length}/100
@@ -2811,17 +2781,17 @@
 
                             <div className="space-y-2">
                                 <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                    Cupón de descuento guardado
+                                    Vendedor
                                 </label>
-                                {activePromo ? (
+                                {selectedSeller ? (
                                     <div className="flex items-center justify-between bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-2xl px-4 py-3">
                                         <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300">
-                                            <Tag size={16} />
-                                            <span className="text-xs font-black">Cupón {activePromo.code} activo (-{activePromo.discount}%)</span>
+                                            <User size={16} />
+                                            <span className="text-xs font-black">Vendedor {selectedSeller} aplicado</span>
                                         </div>
                                         <button
                                             type="button"
-                                            onClick={() => { setActivePromo(null); setPromoInput(''); setPromoError(''); }}
+                                            onClick={handleRemoveSeller}
                                             className="text-[10px] font-black text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/60 px-2.5 py-1 rounded-full"
                                         >
                                             QUITAR
@@ -2833,29 +2803,28 @@
                                             <input
                                                 type="text"
                                                 maxLength={20}
-                                                disabled={isValidatingPromo}
-                                                value={promoInput}
-                                                onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); setPromoError(''); }}
-                                                placeholder="INGRESA TU CÓDIGO"
-                                                className="flex-1 min-w-0 bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl px-3.5 py-3 text-xs font-black text-black dark:text-white focus:outline-none focus:border-blue-500 uppercase disabled:opacity-60"
+                                                value={sellerInput}
+                                                onChange={(e) => { setSellerInput(e.target.value.toUpperCase()); setSellerError(''); }}
+                                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleApplySeller(); } }}
+                                                placeholder="INGRESA EL VENDEDOR"
+                                                className="flex-1 min-w-0 bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl px-3.5 py-3 text-xs font-black text-black dark:text-white focus:outline-none focus:border-blue-500 uppercase"
                                             />
                                             <button
                                                 type="button"
-                                                disabled={isValidatingPromo}
-                                                onClick={handleValidatePromo}
-                                                className="shrink-0 bg-slate-900 dark:bg-blue-600 text-white px-5 py-3 rounded-2xl text-xs font-black active:scale-95 transition-transform disabled:opacity-60"
+                                                onClick={handleApplySeller}
+                                                className="shrink-0 bg-slate-900 dark:bg-blue-600 text-white px-5 py-3 rounded-2xl text-xs font-black active:scale-95 transition-transform"
                                             >
-                                                {isValidatingPromo ? 'Validando...' : 'Validar'}
+                                                Aplicar
                                             </button>
                                         </div>
-                                        {promoError && (
-                                            <p className="text-[11px] font-bold text-red-500 mt-1 pl-1">{promoError}</p>
+                                        {sellerError && (
+                                            <p className="text-[11px] font-bold text-red-500 mt-1 pl-1">{sellerError}</p>
                                         )}
                                     </div>
                                 )}
                             </div>
 
-                            <div className="space-y-2 pb-16">
+                            <div className="space-y-2">
                                 <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
                                     <Truck size={14} className="text-blue-600 dark:text-blue-400" />
                                     <span>Ubicación (Envíos hasta la puerta de su casa)</span>
@@ -2896,16 +2865,7 @@
                                     </button>
                                 )}
                             </div>
-                        </div>
 
-                        <div className="p-4 border-t border-slate-200/70 dark:border-neutral-800 bg-white dark:bg-black shrink-0 safe-bottom">
-                            <button
-                                type="button"
-                                onClick={handleSave}
-                                className="w-full py-3.5 bg-slate-950 dark:bg-blue-600 hover:bg-slate-900 dark:hover:bg-blue-700 text-white rounded-2xl text-sm font-black shadow-lg active:scale-[0.98] transition-transform"
-                            >
-                                Guardar Perfil
-                            </button>
                         </div>
                     </div>
                 </div>
@@ -3002,6 +2962,7 @@
 
                 onCreateOrder({
                     customerName: fullName,
+                    customerPhone: (userProfile?.phone || '').replace(/\D/g, '').slice(0, 8),
                     customerAddress: exactAddress,
                     shipping: shipping || { id: 'incluido', name: 'Envío incluido', price: 0 },
                     activePromo: null,
@@ -3134,7 +3095,7 @@
                                 </div>
                             ) : (
                                 <>
-                                    {(product.fabric || product.care) && (
+                                    {(product.composition || product.weight || product.elasticity) && (
                                         <div className="rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200/80 dark:border-neutral-800 overflow-hidden">
                                             <button
                                                 type="button"
@@ -3144,7 +3105,7 @@
                                                 <div className="flex items-center gap-2">
                                                     <Sparkles size={15} className="text-blue-600 dark:text-blue-400 shrink-0" />
                                                     <span className="text-xs font-black text-slate-800 dark:text-slate-100">
-                                                        Detalles de la tela y cuidados
+                                                        Detalles de la prenda
                                                     </span>
                                                 </div>
                                                 <ChevronDown
@@ -3153,15 +3114,20 @@
                                                 />
                                             </button>
                                             {showCareDetails && (
-                                                <div className="px-3.5 pb-2.5 pt-1 border-t border-slate-200/70 dark:border-neutral-800 space-y-0.5 max-h-20 overflow-y-auto hide-scrollbar">
-                                                    {product.fabric && (
-                                                        <p className="text-[11px] font-black text-slate-800 dark:text-slate-100">
-                                                            {product.fabric}
+                                                <div className="px-3.5 pb-2.5 pt-1.5 border-t border-slate-200/70 dark:border-neutral-800 space-y-1">
+                                                    {product.composition && (
+                                                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 leading-snug">
+                                                            <span className="font-black text-slate-800 dark:text-slate-100">Composición:</span> {product.composition}
                                                         </p>
                                                     )}
-                                                    {product.care && (
-                                                        <p className="text-[10px] font-semibold text-slate-600 dark:text-slate-400 leading-snug">
-                                                            {product.care}
+                                                    {product.weight && (
+                                                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 leading-snug">
+                                                            <span className="font-black text-slate-800 dark:text-slate-100">Gramaje:</span> {product.weight}
+                                                        </p>
+                                                    )}
+                                                    {product.elasticity && (
+                                                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 leading-snug">
+                                                            <span className="font-black text-slate-800 dark:text-slate-100">Elasticidad:</span> {product.elasticity}
                                                         </p>
                                                     )}
                                                 </div>
@@ -3311,31 +3277,45 @@
                                     )}
 
                                     <div className="grid grid-cols-2 gap-2.5">
-                                        {product.sizes && (
-                                            <div className="relative space-y-1">
+                                        {product.sizes && product.sizes.length > 0 && (
+                                            <div className="space-y-1">
                                                 <span className="block text-[9.5px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
                                                     TALLA
                                                 </span>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setOpenPicker(openPicker === 'size' ? null : 'size')}
-                                                    className={`w-full flex items-center justify-between px-3.5 py-2 sm:py-2.5 rounded-2xl bg-slate-100 dark:bg-neutral-950 border transition-colors ${
-                                                        openPicker === 'size'
-                                                            ? 'border-blue-500 ring-2 ring-blue-500/20'
-                                                            : 'border-slate-200 dark:border-neutral-800'
-                                                    }`}
+                                                <div
+                                                    role="group"
+                                                    aria-label="Selector de talla"
+                                                    className="relative flex items-center p-1 rounded-full bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 h-[38px] sm:h-[42px]"
                                                 >
-                                                    <span className="text-xs sm:text-sm font-black text-black dark:text-white">{selectedSize}</span>
-                                                    <ChevronDown size={15} className={`text-slate-500 transition-transform duration-200 ${openPicker === 'size' ? 'rotate-180 text-blue-600' : ''}`} />
-                                                </button>
-                                                <WheelPicker
-                                                    items={product.sizes}
-                                                    selectedValue={selectedSize}
-                                                    onSelect={setSelectedSize}
-                                                    isOpen={openPicker === 'size'}
-                                                    onClose={() => setOpenPicker(null)}
-                                                    openUp={true}
-                                                />
+                                                    <div
+                                                        className="gpu-layer absolute top-1 bottom-1 left-1 rounded-full bg-[#0f172a] dark:bg-blue-600 shadow-sm transition-transform duration-200 ease-out pointer-events-none"
+                                                        style={{
+                                                            width: `calc((100% - 8px) / ${product.sizes.length})`,
+                                                            transform: `translateX(${Math.max(0, product.sizes.indexOf(selectedSize)) * 100}%)`
+                                                        }}
+                                                    />
+                                                    {product.sizes.map((size) => {
+                                                        const isActive = selectedSize === size;
+                                                        return (
+                                                            <button
+                                                                key={size}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setSelectedSize(size);
+                                                                    setOpenPicker(null);
+                                                                }}
+                                                                aria-pressed={isActive}
+                                                                className={`relative z-10 flex-1 h-full rounded-full text-xs sm:text-sm font-black transition-colors duration-200 flex items-center justify-center ${
+                                                                    isActive
+                                                                        ? 'text-white'
+                                                                        : 'text-slate-600 dark:text-slate-400 hover:text-black dark:hover:text-white'
+                                                                }`}
+                                                            >
+                                                                {size}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
                                             </div>
                                         )}
 
@@ -3510,6 +3490,7 @@
 
                 onCreateOrder({
                     customerName: fullName,
+                    customerPhone: (userProfile?.phone || '').replace(/\D/g, '').slice(0, 8),
                     customerAddress: exactAddress,
                     shipping,
                     activePromo: promoCheck.promo,
@@ -3682,16 +3663,18 @@
                                         <span className="text-xl font-black text-blue-700 dark:text-blue-400">C${total.toFixed(2)}</span>
                                     </div>
 
-                                    <div className="pt-0.5">
-                                        <button
-                                            type="button"
-                                            disabled={isValidatingPromo}
-                                            onClick={handlePlaceOrder}
-                                            className="w-full py-3.5 bg-slate-950 dark:bg-blue-600 hover:bg-slate-900 dark:hover:bg-blue-700 disabled:opacity-60 shadow-lg rounded-2xl text-white font-black text-xs sm:text-sm uppercase tracking-wider transition-transform flex items-center justify-center gap-2 active:scale-[0.98]"
-                                        >
-                                            <Package size={18} />
-                                            <span>{isValidatingPromo ? 'VERIFICANDO...' : 'HACER PEDIDO'}</span>
-                                        </button>
+                                    <div className="pt-1 pb-0.5">
+                                        <div className="neon-order-wrap">
+                                            <button
+                                                type="button"
+                                                disabled={isValidatingPromo}
+                                                onClick={handlePlaceOrder}
+                                                className="relative z-10 w-full py-3.5 bg-slate-950 dark:bg-blue-600 hover:bg-slate-900 dark:hover:bg-blue-700 disabled:opacity-60 rounded-[14.4px] text-white font-black text-xs sm:text-sm uppercase tracking-wider transition-transform flex items-center justify-center gap-2 active:scale-[0.98]"
+                                            >
+                                                <Package size={18} />
+                                                <span>{isValidatingPromo ? 'VERIFICANDO...' : 'HACER PEDIDO'}</span>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </>
@@ -3701,7 +3684,7 @@
             );
         };
 
-        const SideMenu = memo(({ isOpen, onClose, onOpenSizeCalc, onOpenOrders, onOpenProfile, onOpenSuggestion, userProfile, ordersCount, darkMode, setDarkMode }) => {
+        const SideMenu = memo(({ isOpen, onClose, onOpenSizeCalc, onOpenSuggestion, userProfile, darkMode, setDarkMode }) => {
             const fullName = `${userProfile?.firstName || ''} ${userProfile?.lastName || ''}`.trim();
             const waLink = "https://wa.me/50558081576?text=" + encodeURIComponent(`¡Hola DICED!${fullName ? ` Soy ${fullName}, me` : ' Me'} gustaría hacerles una consulta.`);
 
@@ -3721,32 +3704,6 @@
                         </div>
 
                         <div className="flex-1 overflow-y-auto smooth-scroll py-3.5 px-3 space-y-2">
-                            <button onClick={() => { onOpenProfile(); onClose(); }} className="w-full flex items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-neutral-950 hover:bg-slate-100 dark:hover:bg-neutral-900 border border-slate-100 dark:border-neutral-800 transition-colors text-left active:scale-[0.99]">
-                                <div className="w-10 h-10 rounded-xl bg-indigo-600/10 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                                    <User size={20} />
-                                </div>
-                                <div className="flex flex-col min-w-0">
-                                    <span className="font-black text-slate-700 dark:text-slate-200 text-sm">Mi Perfil</span>
-                                    <span className="text-[10px] font-bold text-slate-400 truncate">
-                                        {fullName || 'Datos, cupón y envío'}
-                                    </span>
-                                </div>
-                            </button>
-
-                            <button onClick={() => { onOpenOrders(); onClose(); }} className="w-full flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-neutral-950 hover:bg-slate-100 dark:hover:bg-neutral-900 border border-slate-100 dark:border-neutral-800 transition-colors text-left active:scale-[0.99]">
-                                <div className="flex items-center gap-3">
-                                    <div className="w-10 h-10 rounded-xl bg-sky-600/10 dark:bg-sky-500/20 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                                        <Package size={20} />
-                                    </div>
-                                    <span className="font-black text-slate-700 dark:text-slate-200 text-sm">Pedidos</span>
-                                </div>
-                                {ordersCount > 0 && (
-                                    <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-blue-600 text-white text-[10px] font-black flex items-center justify-center">
-                                        {ordersCount}
-                                    </span>
-                                )}
-                            </button>
-
                             <button onClick={() => { window.open(waLink, '_blank'); onClose(); }} className="w-full flex items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-neutral-950 hover:bg-slate-100 dark:hover:bg-neutral-900 border border-slate-100 dark:border-neutral-800 transition-colors text-left active:scale-[0.99]">
                                 <div className="w-10 h-10 rounded-xl bg-[#25D366]/10 text-[#25D366] flex items-center justify-center shrink-0">
                                     <MessageCircle size={20} />
@@ -3874,6 +3831,76 @@
             </div>
         ));
 
+        const FloatingSpotlightNav = memo(({ activeTab, ordersCount, onGoHome, onOpenOrders, onOpenProfile }) => {
+            const beamOffset = activeTab === 'pedidos' ? '100%' : (activeTab === 'perfil' ? '200%' : '0%');
+            return (
+                <nav
+                    aria-label="Navegación principal"
+                    className="fixed left-1/2 -translate-x-1/2 z-[140] pointer-events-none"
+                    style={{ bottom: 'max(1rem, env(safe-area-inset-bottom, 0px))' }}
+                >
+                    <div className="spotlight-pill pointer-events-auto relative grid grid-cols-3 w-[290px] xs:w-[310px] h-[56px] rounded-full overflow-hidden bg-white/90 dark:bg-neutral-950/90 backdrop-blur-xl border border-slate-200/80 dark:border-neutral-800">
+                        <div
+                            className="gpu-layer pointer-events-none absolute top-0 bottom-0 left-0 w-1/3 transition-transform duration-300 ease-out"
+                            style={{ transform: `translateX(${beamOffset})` }}
+                        >
+                            <div className="spotlight-beam-bar mx-auto w-11 h-[3px] rounded-b-full bg-blue-600 dark:bg-blue-400" />
+                            <div className="spotlight-beam-cone w-full h-full" />
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={onGoHome}
+                            aria-current={activeTab === 'inicio' ? 'page' : undefined}
+                            className={`relative z-10 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 active:scale-95 ${
+                                activeTab === 'inicio'
+                                    ? 'text-blue-700 dark:text-blue-400'
+                                    : 'text-slate-500 dark:text-slate-400 hover:text-black dark:hover:text-white'
+                            }`}
+                        >
+                            <HomeIcon size={19} />
+                            <span className="text-[10px] font-black tracking-wide leading-none">Inicio</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={onOpenOrders}
+                            aria-current={activeTab === 'pedidos' ? 'page' : undefined}
+                            className={`relative z-10 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 active:scale-95 ${
+                                activeTab === 'pedidos'
+                                    ? 'text-blue-700 dark:text-blue-400'
+                                    : 'text-slate-500 dark:text-slate-400 hover:text-black dark:hover:text-white'
+                            }`}
+                        >
+                            <div className="relative">
+                                <Package size={19} />
+                                {ordersCount > 0 && (
+                                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-blue-600 text-white text-[9px] font-black flex items-center justify-center shadow-sm">
+                                        {ordersCount}
+                                    </span>
+                                )}
+                            </div>
+                            <span className="text-[10px] font-black tracking-wide leading-none">Pedidos</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={onOpenProfile}
+                            aria-current={activeTab === 'perfil' ? 'page' : undefined}
+                            className={`relative z-10 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 active:scale-95 ${
+                                activeTab === 'perfil'
+                                    ? 'text-blue-700 dark:text-blue-400'
+                                    : 'text-slate-500 dark:text-slate-400 hover:text-black dark:hover:text-white'
+                            }`}
+                        >
+                            <User size={19} />
+                            <span className="text-[10px] font-black tracking-wide leading-none">Perfil</span>
+                        </button>
+                    </div>
+                </nav>
+            );
+        });
+
         // =========================================================================
         // APLICACIÓN PRINCIPAL
         // =========================================================================
@@ -3931,6 +3958,10 @@
                         parsed.createdDay = day;
                         parsed.userId = generateUserId(parsed.firstName, parsed.lastName, day);
                     }
+                    const savedSeller = (parsed.seller || localStorage.getItem('diced_seller') || '').trim().toUpperCase();
+                    if (savedSeller) {
+                        parsed.seller = savedSeller;
+                    }
                     return parsed;
                 } catch {
                     return { firstName: '', lastName: '', address: '', createdDay: '', userId: '' };
@@ -3945,6 +3976,12 @@
                     localStorage.setItem('diced_user_id', userProfile.userId);
                 } else {
                     localStorage.removeItem('diced_user_id');
+                }
+                const sellerUpper = (userProfile?.seller || '').trim().toUpperCase();
+                if (sellerUpper) {
+                    localStorage.setItem('diced_seller', sellerUpper);
+                } else {
+                    localStorage.removeItem('diced_seller');
                 }
             }, [userProfile]);
 
@@ -3966,27 +4003,14 @@
                 }
             });
 
-            const [activePromo, setActivePromo] = useState(() => {
-                try {
-                    const saved = localStorage.getItem('diced_promo_data');
-                    if (saved) return JSON.parse(saved);
-                    if (localStorage.getItem('diced_promo') === 'DICED') {
-                        return { code: 'DICED', discount: 6 };
-                    }
-                    return null;
-                } catch {
-                    return null;
-                }
-            });
+            const [activePromo, setActivePromo] = useState(null);
 
             useEffect(() => {
-                if (activePromo) {
-                    localStorage.setItem('diced_promo_data', JSON.stringify(activePromo));
-                } else {
+                try {
                     localStorage.removeItem('diced_promo_data');
                     localStorage.removeItem('diced_promo');
-                }
-            }, [activePromo]);
+                } catch {}
+            }, []);
 
             useEffect(() => {
                 localStorage.setItem('diced_cart', JSON.stringify(cartItems));
@@ -4045,7 +4069,7 @@
                 setCartItems(prev => prev.filter(item => item.cartItemId !== cartItemId));
             }, []);
 
-            const handleCreateOrder = useCallback(({ customerName, customerAddress, shipping: orderShipping, activePromo: orderPromo, isPackageOrder, items }) => {
+            const handleCreateOrder = useCallback(({ customerName, customerPhone: incomingPhone, customerAddress, shipping: orderShipping, activePromo: orderPromo, isPackageOrder, items }) => {
                 const totals = calculateOrderTotals({
                     items,
                     shipping: orderShipping,
@@ -4104,6 +4128,9 @@
                     localStorage.setItem('diced_archived_chat_sigs', JSON.stringify(preExistingSigs));
                 } catch {}
 
+                const customerPhone = (incomingPhone || currentProfile.phone || '').replace(/\D/g, '').slice(0, 8);
+                const selectedSeller = (currentProfile.seller || '').trim().toUpperCase();
+
                 const newOrder = {
                     id: orderId,
                     userId: activeUserId,
@@ -4111,6 +4138,8 @@
                     createdAt: dateStr,
                     createdAtMs: Date.now(),
                     customerName: customerName || 'Cliente DICED',
+                    customerPhone,
+                    seller: selectedSeller,
                     customerAddress: customerAddress || '',
                     fullAddress,
                     shipping: orderShipping || null,
@@ -4140,8 +4169,9 @@
                     action: 'create_order',
                     fecha: dateStr,
                     userId: activeUserId,
-                    orderId: orderId,
                     nombreCliente: newOrder.customerName,
+                    telefono: customerPhone,
+                    vendedor: selectedSeller,
                     codigoDescuento: orderPromo ? `${orderPromo.code} (-${orderPromo.discount}%)` : 'Ninguno',
                     direccionExacta: fullAddress,
                     totalPagar: Number(totals.total.toFixed(2)),
@@ -4152,6 +4182,7 @@
                 setActiveOrderId(newOrder.id);
                 if (!isPackageOrder) {
                     setCartItems([]);
+                    setActivePromo(null);
                     setIsCartOpen(false);
                 }
                 setIsOrdersOpen(true);
@@ -4165,7 +4196,6 @@
                     sendOrderToGoogleSheets({
                         action: 'update_order',
                         userId: linkedUserId,
-                        orderId: updated.id,
                         totalPagar: Number(updated.total.toFixed(2)),
                         productosDetalle: formatExactProductDetails(updated.items)
                     });
@@ -4200,24 +4230,11 @@
                     if (!target || target.status !== 'enviado') return prev;
                     archiveOrderMessagesSigs([target]);
                     const linkedUserId = target.userId || target.orderCode || userProfileRef.current?.userId || '';
-                    deleteOrderInGoogleSheets(linkedUserId, target.id);
+                    deleteOrderInGoogleSheets(linkedUserId);
                     const remaining = prev.filter(o => o.id !== orderId);
                     setActiveOrderId(curr => (curr === orderId ? (remaining[0]?.id || null) : curr));
                     return remaining;
                 });
-            }, [archiveOrderMessagesSigs]);
-
-            const handleClearOrderHistory = useCallback(() => {
-                const currentOrders = ordersRef.current || [];
-                archiveOrderMessagesSigs(currentOrders);
-                currentOrders.forEach((ord) => {
-                    if (ord && ord.status === 'enviado') {
-                        const linkedUserId = ord.userId || ord.orderCode || userProfileRef.current?.userId || '';
-                        deleteOrderInGoogleSheets(linkedUserId, ord.id);
-                    }
-                });
-                setOrders([]);
-                setActiveOrderId(null);
             }, [archiveOrderMessagesSigs]);
 
             const lastClientSendAtRef = useRef({});
@@ -4236,7 +4253,6 @@
                 sendOrderToGoogleSheets({
                     action: 'send_message',
                     userId: linkedUserId,
-                    orderId: targetOrder.id,
                     remitente: 'CLIENTE',
                     mensaje: text
                 });
@@ -4278,7 +4294,6 @@
                 lastClientSendAtRef.current[orderId] = Date.now();
                 const uploadRes = await uploadChatImageToGoogleSheets({
                     userId: linkedUserId,
-                    orderId: targetOrder.id,
                     imageBase64: processed.dataUrl
                 });
 
@@ -4342,10 +4357,9 @@
                 const linkedUserId = target.userId || target.orderCode || userProfileRef.current?.userId || '';
                 if (!linkedUserId) return;
 
-                const result = await fetchOrderSyncFromGoogleSheets(linkedUserId, target.id, scope);
+                const result = await fetchOrderSyncFromGoogleSheets(linkedUserId, scope);
                 if (!result || !result.ok) return;
                 if (result.userId && String(result.userId) !== String(linkedUserId)) return;
-                if (result.orderId && String(result.orderId) !== String(target.id)) return;
 
                 setOrders(prev => prev.map(order => {
                     if (order.id !== orderId) return order;
@@ -4370,7 +4384,6 @@
                             let updatedList = [...merged];
                             remoteMessages.forEach((rm) => {
                                 if (!rm || !rm.text) return;
-                                if (rm.orderId && String(rm.orderId) !== String(order.id)) return;
                                 const rmSig = `${rm.id}::${rm.text}`;
                                 if (nextExcludedSigs[rmSig]) return;
 
@@ -4403,7 +4416,7 @@
 
                                 // Si es la primera sincronización de un pedido recién creado y existen mensajes residuales
                                 // en Google Sheets de un pedido anterior, excluirlos para que el nuevo chat inicie limpio
-                                if (!nextBaselineSynced && (!rm.orderId || String(rm.orderId) !== String(order.id))) {
+                                if (!nextBaselineSynced) {
                                     nextExcludedSigs[rmSig] = true;
                                     return;
                                 }
@@ -4486,6 +4499,15 @@
             const openCart = useCallback(() => setIsCartOpen(true), []);
             const openMenu = useCallback(() => setIsMenuOpen(true), []);
             const openProfile = useCallback(() => setIsProfileOpen(true), []);
+            const goHome = useCallback(() => {
+                setIsProfileOpen(false);
+                setIsOrdersOpen(false);
+                setIsSizeCalcOpen(false);
+                setIsSuggestionOpen(false);
+                setIsCartOpen(false);
+                setSelectedProduct(null);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }, []);
             const openSizeCalcFromMenu = useCallback(() => {
                 setIsOrdersOpen(false);
                 setIsProfileOpen(false);
@@ -4523,7 +4545,7 @@
 
             return (
                 <div className="min-h-screen flex flex-col safe-bottom">
-                    <div className="relative z-10 w-full max-w-6xl mx-auto flex-1 flex flex-col pb-10">
+                    <div className="relative z-10 w-full max-w-6xl mx-auto flex-1 flex flex-col pb-28">
                         <Header cartItemCount={totalCartItems} onOpenCart={openCart} onOpenMenu={openMenu} />
                         <PaymentToggle mode={paymentMode} setMode={setPaymentMode} />
 
@@ -4540,6 +4562,16 @@
                             </div>
                         </main>
                     </div>
+
+                    {(isProfileOpen || isOrdersOpen || (!selectedProduct && !isCartOpen && !isSizeCalcOpen && !isSuggestionOpen)) && (
+                        <FloatingSpotlightNav
+                            activeTab={isProfileOpen ? 'perfil' : (isOrdersOpen ? 'pedidos' : 'inicio')}
+                            ordersCount={orders.length}
+                            onGoHome={goHome}
+                            onOpenOrders={openOrdersFromMenu}
+                            onOpenProfile={openProfileFromMenu}
+                        />
+                    )}
 
                     {selectedProduct && (
                         <ProductModal
@@ -4574,11 +4606,8 @@
                         isOpen={isMenuOpen}
                         onClose={() => setIsMenuOpen(false)}
                         onOpenSizeCalc={openSizeCalcFromMenu}
-                        onOpenOrders={openOrdersFromMenu}
-                        onOpenProfile={openProfileFromMenu}
                         onOpenSuggestion={openSuggestionFromMenu}
                         userProfile={userProfile}
-                        ordersCount={orders.length}
                         darkMode={darkMode}
                         setDarkMode={setDarkMode}
                     />
@@ -4598,7 +4627,6 @@
                         setActiveOrderId={setActiveOrderId}
                         onUpdateOrder={handleUpdateOrder}
                         onDeleteOrder={handleDeleteOrder}
-                        onClearHistory={handleClearOrderHistory}
                         onSendMessage={handleSendOrderMessage}
                         onSendImage={handleSendOrderImage}
                         onSyncOrder={handleSyncOrder}
@@ -4611,8 +4639,6 @@
                         setUserProfile={setUserProfile}
                         shipping={shipping}
                         setShipping={setShipping}
-                        activePromo={activePromo}
-                        setActivePromo={setActivePromo}
                     />
                 </div>
             );
